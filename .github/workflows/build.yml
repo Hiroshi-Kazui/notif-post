@@ -1,0 +1,59 @@
+name: build-apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      # Secrets に署名鍵があれば、毎回同じ鍵で署名する（上書き更新できるようにするため）
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NOTIF_POST_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/notif-post.keystore"
+            echo "NOTIF_POST_KEYSTORE=$RUNNER_TEMP/notif-post.keystore" >> "$GITHUB_ENV"
+          else
+            echo "署名鍵のSecretがないため、使い捨てのデバッグ鍵で署名します"
+          fi
+
+      - name: Build APK
+        env:
+          NOTIF_POST_STORE_PASSWORD: ${{ secrets.NOTIF_POST_STORE_PASSWORD }}
+          NOTIF_POST_KEY_ALIAS: ${{ secrets.NOTIF_POST_KEY_ALIAS }}
+          NOTIF_POST_KEY_PASSWORD: ${{ secrets.NOTIF_POST_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk notif-post.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notif-post-apk
+          path: notif-post.apk
+
+      - name: Publish to the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest notif-post.apk \
+            --title "notif-post (build ${{ github.run_number }})" \
+            --notes "main ブランチの最新ビルド（${{ github.sha }}）" \
+            --target "${{ github.sha }}"

@@ -1,0 +1,77 @@
+package io.github.hiroshikazui.notifpost
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+/** 送信待ちの通知を、受け取った順にためておくキュー（端末内のSQLite）。 */
+class QueueDb private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, "queue.db", null, 1) {
+
+    data class Item(val id: Long, val payload: String, val attempts: Int)
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dedup TEXT NOT NULL UNIQUE,
+                payload TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT
+            )
+            """.trimIndent()
+        )
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    /** 追加する。同じ通知（dedupが同じ）がすでに待っていれば何もしない。追加できたらtrue。 */
+    fun add(dedup: String, payload: String): Boolean {
+        val values = ContentValues().apply {
+            put("dedup", dedup)
+            put("payload", payload)
+            put("created_at", System.currentTimeMillis())
+        }
+        return writableDatabase.insertWithOnConflict(
+            "queue", null, values, SQLiteDatabase.CONFLICT_IGNORE
+        ) != -1L
+    }
+
+    fun oldest(limit: Int): List<Item> {
+        val list = ArrayList<Item>()
+        readableDatabase.query(
+            "queue", arrayOf("id", "payload", "attempts"),
+            null, null, null, null, "id ASC", limit.toString()
+        ).use { c ->
+            while (c.moveToNext()) list.add(Item(c.getLong(0), c.getString(1), c.getInt(2)))
+        }
+        return list
+    }
+
+    fun delete(id: Long) {
+        writableDatabase.delete("queue", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun markFailed(id: Long, error: String) {
+        writableDatabase.execSQL(
+            "UPDATE queue SET attempts = attempts + 1, last_error = ? WHERE id = ?",
+            arrayOf<Any>(error, id)
+        )
+    }
+
+    fun count(): Long =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM queue", null).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else 0L
+        }
+
+    companion object {
+        @Volatile private var instance: QueueDb? = null
+        fun get(context: Context): QueueDb =
+            instance ?: synchronized(this) {
+                instance ?: QueueDb(context).also { instance = it }
+            }
+    }
+}
