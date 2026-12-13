@@ -19,7 +19,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # GitHubのUbuntuランナーにはAndroid SDKが入っているので、それをそのまま使う
+      - name: Show Android SDK
+        run: echo "ANDROID_HOME=$ANDROID_HOME"
 
       # Secrets に署名鍵があれば、毎回同じ鍵で署名する（上書き更新できるようにするため）
       - name: Prepare signing key
