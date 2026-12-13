@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /** 送信待ちの通知を、受け取った順にためておくキュー（端末内のSQLite）。 */
 class QueueDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "queue.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "queue.db", null, 2) {
 
     data class Item(val id: Long, val payload: String, val attempts: Int)
 
@@ -24,20 +24,47 @@ class QueueDb private constructor(context: Context) :
             )
             """.trimIndent()
         )
+        createSeen(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createSeen(db)
+    }
 
-    /** 追加する。同じ通知（dedupが同じ）がすでに待っていれば何もしない。追加できたらtrue。 */
+    /**
+     * 一度キューに入れた通知の記録。送信済みでキューから消えたあとも、
+     * 同じ通知（通知を消さない設定で残っているもの）をもう一度送らないために使う。
+     */
+    private fun createSeen(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS seen (dedup TEXT PRIMARY KEY, seen_at INTEGER NOT NULL)")
+    }
+
+    /** 追加する。同じ通知（dedupが同じ）を以前に入れていれば何もしない。追加できたらtrue。 */
     fun add(dedup: String, payload: String): Boolean {
-        val values = ContentValues().apply {
-            put("dedup", dedup)
-            put("payload", payload)
-            put("created_at", System.currentTimeMillis())
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val seen = ContentValues().apply {
+                put("dedup", dedup)
+                put("seen_at", now)
+            }
+            if (db.insertWithOnConflict("seen", null, seen, SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+                return false
+            }
+            val values = ContentValues().apply {
+                put("dedup", dedup)
+                put("payload", payload)
+                put("created_at", now)
+            }
+            db.insertWithOnConflict("queue", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            // 古い記録は捨てる（端末に残る通知を見分けるには数日分あれば足りる）
+            db.delete("seen", "seen_at < ?", arrayOf((now - SEEN_KEEP_MS).toString()))
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
         }
-        return writableDatabase.insertWithOnConflict(
-            "queue", null, values, SQLiteDatabase.CONFLICT_IGNORE
-        ) != -1L
     }
 
     fun oldest(limit: Int): List<Item> {
@@ -68,6 +95,8 @@ class QueueDb private constructor(context: Context) :
         }
 
     companion object {
+        private const val SEEN_KEEP_MS = 14L * 24 * 60 * 60 * 1000
+
         @Volatile private var instance: QueueDb? = null
         fun get(context: Context): QueueDb =
             instance ?: synchronized(this) {

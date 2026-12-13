@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
@@ -30,6 +31,13 @@ class MainActivity : Activity() {
         queueStatus = findViewById(R.id.queueStatus)
         urlEdit = findViewById(R.id.url)
         tokenEdit = findViewById(R.id.token)
+
+        val dismissSwitch = findViewById<Switch>(R.id.dismiss)
+        dismissSwitch.isChecked = prefs.dismiss
+        dismissSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.dismiss = checked
+            toast(if (checked) "通知を消します" else "通知は残したまま送ります")
+        }
 
         urlEdit.setText(prefs.url)
         tokenEdit.setText(prefs.token)

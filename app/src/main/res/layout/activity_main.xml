@@ -22,6 +22,19 @@
             android:layout_height="wrap_content"
             android:text="通知へのアクセスの設定を開く" />
 
+        <Switch
+            android:id="@+id/dismiss"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="受け取ったDiscordの通知を消す" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="オフにすると、通知は残したまま内容だけ送ります（届いているかの確認用）"
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

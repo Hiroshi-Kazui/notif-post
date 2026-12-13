@@ -16,6 +16,11 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_TOKEN, "") ?: ""
         set(v) = sp.edit().putString(KEY_TOKEN, v.trim()).apply()
 
+    /** 送った通知を消すか（初期値はオン）。オフのときは通知を残したまま送るだけ。 */
+    var dismiss: Boolean
+        get() = sp.getBoolean(KEY_DISMISS, true)
+        set(v) = sp.edit().putBoolean(KEY_DISMISS, v).apply()
+
     val isConfigured: Boolean
         get() = url.startsWith("https://") && token.isNotEmpty()
 
@@ -45,6 +50,7 @@ class Prefs(context: Context) {
 
         private const val KEY_URL = "url"
         private const val KEY_TOKEN = "token"
+        private const val KEY_DISMISS = "dismiss"
         private const val KEY_LAST_SUCCESS = "last_success_at"
         private const val KEY_LAST_ERROR = "last_error"
         private const val KEY_LAST_ERROR_AT = "last_error_at"

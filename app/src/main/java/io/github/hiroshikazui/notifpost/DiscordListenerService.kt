@@ -10,7 +10,7 @@ import java.security.MessageDigest
 /**
  * Discordの通知を受け取ったら、
  * 1. 内容をキュー（端末内のSQLite）に保存し、
- * 2. その通知を消し、
+ * 2. その通知を消し（設定で「通知を消す」がオンのとき）、
  * 3. 送信の仕事（SendWorker）を予約する。
  * 送信そのものはここでは行わない。
  */
@@ -51,7 +51,7 @@ class DiscordListenerService : NotificationListenerService() {
                 }
             }
         }
-        cancelNotification(sbn.key)
+        if (Prefs(this).dismiss) cancelNotification(sbn.key)
         return true
     }
 
