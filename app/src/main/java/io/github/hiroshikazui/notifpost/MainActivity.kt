@@ -58,13 +58,18 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.test).setOnClickListener {
             val url = urlEdit.text.toString().trim()
+            val token = tokenEdit.text.toString().trim()
             if (!url.startsWith("https://")) {
                 toast("URLは https:// で始めてください")
                 return@setOnClickListener
             }
+            if (token.isEmpty()) {
+                toast("合言葉を入れてください")
+                return@setOnClickListener
+            }
             toast("確認中…")
             Thread {
-                val result = Poster.check(url)
+                val result = Poster.checkToken(url, token)
                 runOnUiThread { queueStatus.text = "接続テスト: $result\n\n" + statusText() }
             }.start()
         }

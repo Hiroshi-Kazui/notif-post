@@ -32,10 +32,25 @@ object Poster {
         }
     }
 
-    /** 接続テスト用。GETで開いて ok:true が返るか見る（記録はしない）。 */
-    fun check(url: String): String = try {
-        val r = request(url, "GET", null)
-        if (r.code in 200..299) "HTTP ${r.code}: ${r.body.take(200)}" else "HTTP ${r.code}"
+    /**
+     * 接続テスト用。合言葉だけをPOSTして、GASの返事で合言葉が正しいかを見る。
+     * タイトルも本文も空なので、GASは何も記録せずに「empty」を返す（合言葉が違えば「unauthorized」）。
+     */
+    fun checkToken(url: String, token: String): String = try {
+        val body = JSONObject().put("token", token).toString()
+        val r = request(url, "POST", body)
+        if (r.code !in 200..299) {
+            "HTTP ${r.code}: ${r.body.take(200)}"
+        } else {
+            val json = try { JSONObject(r.body) } catch (e: Exception) { null }
+            val error = json?.optString("error", "").orEmpty()
+            when {
+                json == null -> "想定外の応答: ${r.body.take(200)}"
+                error == "empty" -> "合言葉OK（記録はしていません）"
+                error == "unauthorized" -> "合言葉が違います"
+                else -> "応答: ${r.body.take(200)}"
+            }
+        }
     } catch (e: Exception) {
         "通信エラー: " + (e.message ?: e.javaClass.simpleName)
     }

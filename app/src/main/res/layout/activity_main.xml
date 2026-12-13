@@ -70,7 +70,7 @@
             android:id="@+id/test"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="接続テスト（URLを開くだけ。記録はしない）" />
+            android:text="接続テスト（合言葉も確認。記録はしない）" />
 
         <TextView
             android:id="@+id/queueStatus"
