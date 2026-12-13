@@ -3,6 +3,9 @@ package io.github.hiroshikazui.notifpost
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
@@ -21,6 +24,19 @@ class MainActivity : Activity() {
     private lateinit var queueStatus: TextView
     private lateinit var urlEdit: EditText
     private lateinit var tokenEdit: EditText
+    private lateinit var testResult: TextView
+    private lateinit var pausedMessage: TextView
+    private lateinit var resumeButton: Button
+    private lateinit var sendNowButton: Button
+
+    // 画面を開いている間、1秒ごとに表示を更新する
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, REFRESH_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,6 +47,10 @@ class MainActivity : Activity() {
         queueStatus = findViewById(R.id.queueStatus)
         urlEdit = findViewById(R.id.url)
         tokenEdit = findViewById(R.id.token)
+        testResult = findViewById(R.id.testResult)
+        pausedMessage = findViewById(R.id.pausedMessage)
+        resumeButton = findViewById(R.id.resume)
+        sendNowButton = findViewById(R.id.sendNow)
 
         val dismissSwitch = findViewById<Switch>(R.id.dismiss)
         dismissSwitch.isChecked = prefs.dismiss
@@ -70,19 +90,29 @@ class MainActivity : Activity() {
             toast("確認中…")
             Thread {
                 val result = Poster.checkToken(url, token)
-                runOnUiThread { queueStatus.text = "接続テスト: $result\n\n" + statusText() }
+                runOnUiThread { testResult.text = "接続テスト：$result" }
             }.start()
         }
-        findViewById<Button>(R.id.sendNow).setOnClickListener {
+        sendNowButton.setOnClickListener {
             SendWorker.sendNow(this)
             toast("送信を予約しました（オンラインならすぐ送ります）")
         }
-        findViewById<Button>(R.id.refresh).setOnClickListener { refresh() }
+        resumeButton.setOnClickListener {
+            prefs.resume()
+            SendWorker.sendNow(this)
+            toast("送信を再開しました（オンラインならすぐ送ります）")
+            refresh()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
     }
 
     private fun refresh() {
@@ -91,17 +121,23 @@ class MainActivity : Activity() {
         accessStatus.text = if (granted) "通知へのアクセス：許可済み"
         else "通知へのアクセス：未許可（下のボタンから notif-post を許可してください）"
         queueStatus.text = statusText()
+        val paused = prefs.paused
+        pausedMessage.visibility = if (paused) View.VISIBLE else View.GONE
+        resumeButton.visibility = if (paused) View.VISIBLE else View.GONE
+        sendNowButton.visibility = if (paused) View.GONE else View.VISIBLE
     }
 
+    /** 送信待ち・送信済み・最後の成功は、今日（0:00〜23:59:59）の分だけ */
     private fun statusText(): String {
-        val count = QueueDb.get(this).count()
+        val now = System.currentTimeMillis()
+        val pending = QueueDb.get(this).countSince(Day.start(now))
+        val last = prefs.lastSuccessAt
         val sb = StringBuilder()
-        sb.append("送信待ち：").append(count).append("件\n")
-        sb.append("送信済み：").append(prefs.sentCount).append("件\n")
-        sb.append("記録されず捨てた：").append(prefs.droppedCount).append("件\n")
-        sb.append("最後の成功：").append(format(prefs.lastSuccessAt)).append('\n')
+        sb.append("送信待ち：").append(pending).append("件\n")
+        sb.append("送信済み：").append(prefs.sentToday(now)).append("件\n")
+        sb.append("最後の成功：").append(if (Day.isToday(last, now)) format(last) else "なし")
         if (prefs.lastError.isNotEmpty()) {
-            sb.append("最後のエラー：").append(format(prefs.lastErrorAt))
+            sb.append("\n最後のエラー：").append(format(prefs.lastErrorAt))
                 .append(' ').append(prefs.lastError)
         }
         return sb.toString()
@@ -112,4 +148,8 @@ class MainActivity : Activity() {
         else SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.JAPAN).format(Date(t))
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        private const val REFRESH_MS = 1000L
+    }
 }

@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
  * キューの中身を古い順にGASへ送る。
  * - 通信がつながっているときだけ動く（オフラインの間は待ち、つながったら自動で動く）
  * - 成功したらキューから消す
- * - 失敗したら時間を置いて（30秒から倍々、最大5時間）送り直す
+ * - 失敗したら時間を置いて（30秒から倍々）送り直す
+ * - 続けて3回失敗したら送信を止める（画面の「送信を再開」で再開する）
  */
 class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -27,6 +28,8 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val prefs = Prefs(applicationContext)
         // URLや合言葉が未設定なら何もしない（保存したときに改めて予約する）
         if (!prefs.isConfigured) return@withContext Result.success()
+        // エラーが続いて止めている間は送らない（キューにはたまり続ける）
+        if (prefs.paused) return@withContext Result.success()
 
         val db = QueueDb.get(applicationContext)
         while (true) {
@@ -36,19 +39,17 @@ class SendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 when (val r = Poster.post(prefs.url, prefs.token, item.payload)) {
                     is Poster.Result.Ok -> {
                         db.delete(item.id)
-                        prefs.sentCount = prefs.sentCount + 1
-                        prefs.lastSuccessAt = System.currentTimeMillis()
+                        prefs.recordSuccess(System.currentTimeMillis())
                     }
                     is Poster.Result.Rejected -> {
+                        // 受け取り側が「記録しない内容」と返したもの。送り直さずに消す
                         db.delete(item.id)
-                        prefs.droppedCount = prefs.droppedCount + 1
                     }
                     is Poster.Result.Retry -> {
                         db.markFailed(item.id, r.reason)
-                        prefs.lastError = r.reason
-                        prefs.lastErrorAt = System.currentTimeMillis()
-                        // 順番を守るため、ここで止めて後でまとめて送り直す
-                        return@withContext Result.retry()
+                        val stopped = prefs.recordFailure(System.currentTimeMillis(), r.reason)
+                        // 続けて失敗したら止める。そうでなければ、順番を守るためここで止めて後で送り直す
+                        return@withContext if (stopped) Result.success() else Result.retry()
                     }
                 }
             }

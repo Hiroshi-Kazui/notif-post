@@ -89,10 +89,11 @@ class QueueDb private constructor(context: Context) :
         )
     }
 
-    fun count(): Long =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM queue", null).use { c ->
-            if (c.moveToFirst()) c.getLong(0) else 0L
-        }
+    /** この時刻以降にキューへ入った、まだ送れていない件数 */
+    fun countSince(from: Long): Long =
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM queue WHERE created_at >= ?", arrayOf(from.toString())
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
 
     companion object {
         private const val SEEN_KEEP_MS = 14L * 24 * 60 * 60 * 1000
