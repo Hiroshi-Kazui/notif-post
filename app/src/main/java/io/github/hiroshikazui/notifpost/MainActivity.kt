@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.provider.Settings
 import android.widget.Button
@@ -28,6 +30,9 @@ class MainActivity : Activity() {
     private lateinit var pausedMessage: TextView
     private lateinit var resumeButton: Button
     private lateinit var sendNowButton: Button
+
+    // URLか合言葉を変えたら、画面を離れるときに送信を試す
+    private var settingsChanged = false
 
     // 画面を開いている間、1秒ごとに表示を更新する
     private val handler = Handler(Looper.getMainLooper())
@@ -61,20 +66,12 @@ class MainActivity : Activity() {
 
         urlEdit.setText(prefs.url)
         tokenEdit.setText(prefs.token)
+        // 入力した時点で保存する（「保存」ボタンはない）
+        urlEdit.addTextChangedListener(saver { prefs.url = it })
+        tokenEdit.addTextChangedListener(saver { prefs.token = it })
 
         findViewById<Button>(R.id.openAccess).setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        findViewById<Button>(R.id.save).setOnClickListener {
-            prefs.url = urlEdit.text.toString()
-            prefs.token = tokenEdit.text.toString()
-            if (prefs.isConfigured) {
-                SendWorker.sendNow(this)
-                toast("保存しました")
-            } else {
-                toast("URL（https://〜）と合言葉の両方を入れてください")
-            }
-            refresh()
         }
         findViewById<Button>(R.id.test).setOnClickListener {
             val url = urlEdit.text.toString().trim()
@@ -113,6 +110,18 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(ticker)
+        // 設定を変えて画面を離れたら、たまっている分の送信を試す（止めている間は送らない）
+        if (settingsChanged && prefs.isConfigured) SendWorker.sendNow(this)
+        settingsChanged = false
+    }
+
+    private fun saver(save: (String) -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) {
+            save(s?.toString().orEmpty())
+            settingsChanged = true
+        }
     }
 
     private fun refresh() {
